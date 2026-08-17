@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Uploads wheels from pywheels/ to S3 and creates index + helper files
+# Uploads wheels from a wheels directory to S3 and creates index + helper files
 #
 # Usage: upload-wheels-to-s3.sh <s3_path_prefix> [suffix]
 # Examples:
 #   upload-wheels-to-s3.sh ${CI_COMMIT_SHA}                       → index.html, download.sh, install.sh
 #   upload-wheels-to-s3.sh ${CI_PIPELINE_ID} manylinux2014_x86_64 → index-manylinux2014_x86_64.html, etc.
+#
+# Environment:
+#   WHEELS_DIR  Directory containing wheels (default: pywheels)
 
 set -euo pipefail
 
 BUCKET="${BUCKET:-dd-trace-py-builds}"
+WHEELS_DIR="${WHEELS_DIR:-pywheels}"
 S3_PATH="${1:-}"
 SUFFIX="${2:-}"
 
@@ -18,10 +22,10 @@ if [ -z "$S3_PATH" ]; then
 fi
 
 shopt -s nullglob
-WHEELS=(pywheels/*.whl pywheels/*.tar.gz)
+WHEELS=("${WHEELS_DIR}"/*.whl "${WHEELS_DIR}"/*.tar.gz)
 
 if [ ${#WHEELS[@]} -eq 0 ]; then
-  echo "No packages found in pywheels/"
+  echo "No packages found in ${WHEELS_DIR}/"
   exit 0
 fi
 

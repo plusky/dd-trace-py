@@ -207,10 +207,14 @@ variables:
     UPLOAD_SUFFIX: "manylinux2014_x86_64"
 
 # Rewrites each manylinux2014 wheel's version to <version>+<pipeline_id>.<commit_sha>
+# and uploads the patched wheels to S3 under a separate path suffix.
 "patch manylinux2014 wheel versions":
   image: registry.ddbuild.io/images/mirror/python:3.14.0
   tags: [ "arch:amd64" ]
   stage: package
+  variables:
+    BUCKET: dd-trace-py-builds
+    UPLOAD_SUFFIX: manylinux2014-patched
   needs:
     - job: "build linux"
       artifacts: true
@@ -224,7 +228,12 @@ variables:
             IMAGE_TAG: "v113741357-d2b8243-manylinux2014_aarch64"
     - job: "package version"
   script:
+    - pip install 'awscli>=1.32,<2' --quiet  # ci-deps: allow
     - python3 .gitlab/scripts/patch-wheel-versions.py pywheels pywheels-patched
+    - |
+      set -euo pipefail
+      WHEELS_DIR=pywheels-patched .gitlab/scripts/upload-wheels-to-s3.sh "${CI_COMMIT_SHA}" "${UPLOAD_SUFFIX}"
+      WHEELS_DIR=pywheels-patched .gitlab/scripts/upload-wheels-to-s3.sh "${CI_PIPELINE_ID}" "${UPLOAD_SUFFIX}"
   artifacts:
     when: always
     paths:

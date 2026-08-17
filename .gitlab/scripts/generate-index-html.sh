@@ -8,9 +8,10 @@ set -euo pipefail
 #   CI_PIPELINE_ID, PACKAGE_VERSION
 
 # Find all wheels
-WHEELS=(pywheels/*.whl)
+WHEELS_DIR="${WHEELS_DIR:-pywheels}"
+WHEELS=("${WHEELS_DIR}"/*.whl)
 if [ ${#WHEELS[@]} -eq 0 ]; then
-  echo "ERROR: No wheels found in pywheels/" >&2
+  echo "ERROR: No wheels found in ${WHEELS_DIR}/" >&2
   exit 1
 fi
 
