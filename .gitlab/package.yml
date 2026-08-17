@@ -206,6 +206,30 @@ variables:
   variables:
     UPLOAD_SUFFIX: "manylinux2014_x86_64"
 
+# Rewrites each manylinux2014 wheel's version to <version>+<pipeline_id>.<commit_sha>
+"patch manylinux2014 wheel versions":
+  image: registry.ddbuild.io/images/mirror/python:3.14.0
+  tags: [ "arch:amd64" ]
+  stage: package
+  needs:
+    - job: "build linux"
+      artifacts: true
+      parallel:
+        matrix:
+          - ARCH_TAG: "amd64"
+            PYTHON_TAG: *PYTHON_TAGS
+            IMAGE_TAG: "v113741238-d2b8243-manylinux2014_x86_64"
+          - ARCH_TAG: "arm64"
+            PYTHON_TAG: *PYTHON_TAGS
+            IMAGE_TAG: "v113741357-d2b8243-manylinux2014_aarch64"
+    - job: "package version"
+  script:
+    - python3 .gitlab/scripts/patch-wheel-versions.py pywheels pywheels-patched
+  artifacts:
+    when: always
+    paths:
+      - "pywheels-patched/*.whl"
+
 # All manylinux2014 wheels
 "upload manylinux2014":
   extends: .upload_wheels_base
