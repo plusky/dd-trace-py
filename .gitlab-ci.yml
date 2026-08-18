@@ -31,14 +31,29 @@ tests-gen:
       if [ -z "${GH_TOKEN:-}" ]; then
         export GH_TOKEN=$(dd-octo-sts token --scope DataDog/dd-trace-py --policy gitlab.github-access.read)
       fi
-    # Temporary focused checkpoint for the five failure classes corrected after the broad run.
+    # Temporary focused checkpoint for every remaining failure group from the broad run.
     - >-
       scripts/gen_gitlab_config.py --verbose
-      --suite contrib::aws_lambda
-      --suite contrib::pytorch
-      --suite profiling::profile
+      --suite appsec::appsec_threats_django_iast
+      --suite appsec::appsec_threats_django_no_iast
+      --suite appsec::appsec_threats_fastapi_iast
+      --suite appsec::appsec_threats_fastapi_no_iast
+      --suite appsec::appsec_threats_tornado_iast
+      --suite appsec::appsec_threats_tornado_no_iast
+      --suite ci_visibility::pytest
       --suite ci_visibility::testing
-      --suite contrib::kafka
+      --suite contrib::django
+      --suite contrib::flask
+      --suite contrib::mlflow
+      --suite contrib::pymongo
+      --suite contrib::ray
+      --suite contrib::starlette
+      --suite debugging::debugger
+      --suite internal
+      --suite llmobs::llmobs
+      --suite openfeature
+      --suite profiling::profile-uwsgi
+      --suite telemetry
   needs: []
   artifacts:
     paths:

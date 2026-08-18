@@ -684,10 +684,31 @@ through clean interpreters. A complete Python 3.12 CI Visibility testing environ
 then passed 1,213 fork-isolated tests with eight skips and one existing unexpected pass. This avoids the approximately
 23-fold cost of applying clean ``exec`` isolation to every test.
 
-The successful main Kafka job showed both service-override snapshots as xfails after retries, even though the job was
+The successful main Kafka job showed both service-override snapshots as expected failures after retries, even though the job was
 green. Strict local sessions revealed that their ``_dd.svc_src`` expectations predated the service-source behavior
 change. Removing those stale fields made both snapshots pass in clean interpreters. This is a correctness gain from
-isolation: the tests now compare their snapshots instead of relying on an unrelated mixed-session xfail.
+isolation: the tests now compare their snapshots instead of relying on an unrelated mixed-session expected failure.
+
+2026-08-17, focused Linux failure-class checkpoint
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Commit ``00ae1da9c2`` generated 86 child jobs in pipeline ``131483901``. Eighty-four passed. The two failures were
+the documentation spelling of ``xfails`` and one Python 3.9 CI Visibility environment whose 23 clean-interpreter
+tests saw uv's editable finder as an already-imported nested-pytest warning. The other 1,212 tests in that environment
+passed. The spelling is corrected, and nested pytest now filters only that uv-specific warning. The exact Python 3.9
+test that failed in CI passes locally with the same uv environment and clean-process launcher.
+
+All runtime cases targeted by the checkpoint passed: 25 of 25 PyTorch jobs, 23 of 23 profiling jobs, four of four
+Kafka jobs, two of two AWS Lambda jobs, and the other 17 CI Visibility jobs. This validates Linux dependency
+resolution for PyTorch, base-package visibility inside embedded uWSGI, released-ddtrace filtering, and strict Kafka
+snapshot sessions. The snapshot expectations now pass instead of relying on mixed-session expected failures.
+
+The child pipeline took 889 seconds of wall time and 25,706.95 aggregate runner-seconds. Profiling consumed
+11,410.60 runner-seconds and its slowest job took 592.39 seconds. PyTorch consumed 7,322.62 runner-seconds and its
+slowest job took 481.03 seconds; Linux accelerator dependency resolution and downloads are a major part of that cost.
+GitLab reported only 52.95 aggregate queued seconds even though traces showed Kubernetes pods waiting after jobs had
+started. Runner allocation and pod startup therefore need separate phase timing; ``queued_duration`` alone understates
+that bottleneck.
 
 Next sequence
 -------------
