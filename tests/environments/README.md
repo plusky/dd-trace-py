@@ -4,7 +4,7 @@ uv installs locked dependencies over one editable ddtrace build per Python versi
 
 ## Layout
 
-- `core.json` holds supported Python requests, dependencies and variables shared by every environment, and the isolation contract.
+- `core.json` holds supported Python requests, dependencies and variables shared by every environment, source builds that require an isolated cache, and the isolation contract.
 - `nodes/` preserves every named selector used by local development and CI. Anonymous nesting has been flattened into resolved instances. Names containing `:` use `__` only in the filename so Windows can check out the tree; the `name` field remains unchanged.
 - `definitions/` de-duplicates commands, dependency profiles, and environment-variable profiles. Instances refer to these values by content digest.
 - `locks/<id>.txt` pins the complete dependency set for one stable seven-character environment ID.
@@ -26,6 +26,8 @@ The order and IDs are stable interfaces. CI uses names to select groups and IDs 
 5. Run the affected suite through `scripts/run-tests` and commit the JSON and lock changes together.
 
 Run `scripts/compile-test-environment-locks` without a selector to create missing locks, remove stale locks, and refresh integration version data. Set `DD_TEST_LOCK_EXCLUDE_NEWER` when a reproducible cutoff is required.
+
+Add a package to `isolated_source_builds` only when its build backend leaves ABI-specific files in the source tree. uv will keep the normal shared install, then rebuild just that package from a temporary clean source tree.
 
 ## Adding an environment
 

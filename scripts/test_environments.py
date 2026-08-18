@@ -137,6 +137,12 @@ def default_isolation() -> str:
     return str(core["isolation_policy"]["default"])
 
 
+def isolated_source_builds() -> tuple[str, ...]:
+    """Return packages whose source builds must not reuse the shared uv cache."""
+    core, _ = _load_data()
+    return tuple(core["isolated_source_builds"])
+
+
 def _normalized_package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -205,6 +211,13 @@ def validate() -> dict[str, int]:
     if incomplete_locks:
         environment_id, missing = next(iter(sorted(incomplete_locks.items())))
         raise ValueError(f"Environment lock {environment_id} is missing core dependencies: {', '.join(missing)}")
+    isolated_builds = tuple(core["isolated_source_builds"])
+    normalized_isolated_builds = tuple(_normalized_package_name(package) for package in isolated_builds)
+    if isolated_builds != normalized_isolated_builds or len(isolated_builds) != len(set(isolated_builds)):
+        raise ValueError("Isolated source builds must be unique, normalized package names")
+    locked_packages = set().union(*(_locked_package_names(path) for path in LOCK_ROOT.glob("*.txt")))
+    if unknown_isolated_builds := sorted(set(isolated_builds) - locked_packages):
+        raise ValueError(f"Isolated source builds are not present in any lock: {', '.join(unknown_isolated_builds)}")
     for environment_id, variants in by_id.items():
         if len({(variant.name, variant.python, variant.requirements) for variant in variants}) != 1:
             raise ValueError(f"Environment variants for {environment_id} disagree on name, Python, or dependencies")

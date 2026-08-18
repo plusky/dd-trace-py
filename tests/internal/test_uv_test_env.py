@@ -1,8 +1,8 @@
-import importlib.util
 import json
 import pathlib
 import subprocess
 import sys
+import types
 from unittest import mock
 
 import pytest
@@ -13,10 +13,9 @@ _SCRIPT_PATH = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "uv_tes
 
 @pytest.fixture(scope="module")
 def uv_test_env_mod():
-    spec = importlib.util.spec_from_file_location("uv_test_env", _SCRIPT_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = types.ModuleType("uv_test_env")
+    module.__file__ = str(_SCRIPT_PATH)
+    exec(compile(_SCRIPT_PATH.read_text(), str(_SCRIPT_PATH), "exec"), module.__dict__)
     return module
 
 
@@ -75,6 +74,49 @@ def test_prepare_dependencies_uses_uv_and_reuses_matching_prefix(uv_test_env_mod
     metadata["uv_version"] = "0.12.6"
     uv_test_env_mod.prepare_dependencies(metadata)
     assert run.call_count == 2
+
+    metadata["isolated_source_builds"] = ["not-installed"]
+    uv_test_env_mod.prepare_dependencies(metadata)
+    assert run.call_count == 3
+
+
+def test_prepare_dependencies_rebuilds_isolated_source_packages(uv_test_env_mod, monkeypatch, tmp_path):
+    lock = tmp_path / "requirements.txt"
+    lock.write_text("pytest==8.4.2\nuwsgi==2.0.31\n")
+    monkeypatch.setattr(uv_test_env_mod, "ROOT", tmp_path)
+    monkeypatch.setattr(uv_test_env_mod, "PREFIX_ROOT", tmp_path / "prefixes")
+    run = mock.Mock()
+    monkeypatch.setattr(uv_test_env_mod.subprocess, "run", run)
+    metadata = {
+        "base_digest": "base-v1",
+        "hash": "abc1234",
+        "isolated_source_builds": ["uwsgi"],
+        "python": "3.13",
+        "requirements": "requirements.txt",
+        "uv": "/test/bin/uv",
+        "uv_version": "0.12.5",
+    }
+
+    prefix = uv_test_env_mod.prepare_dependencies(metadata)
+
+    assert run.call_count == 2
+    assert run.call_args_list[1] == mock.call(
+        [
+            "/test/bin/uv",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--prefix",
+            str(prefix),
+            "--no-deps",
+            "--no-cache",
+            "--reinstall",
+            "uwsgi==2.0.31",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
 
 
 def test_command_environment_exposes_test_metadata(uv_test_env_mod, monkeypatch, tmp_path):

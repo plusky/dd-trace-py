@@ -42,6 +42,7 @@ def write_metadata(identifier: str, instances, base: Path) -> Path:
     metadata = {
         "base_digest": (base / ".dd-uv-base").read_text().strip(),
         "hash": first.id,
+        "isolated_source_builds": list(test_environments.isolated_source_builds()),
         "python": first.python,
         "requirements": f"tests/environments/locks/{first.id}.txt",
         "uv": str(uv),

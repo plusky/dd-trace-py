@@ -125,7 +125,8 @@ rank does not imply that an optimization may relax the isolation rules above.
      - High
      - The tree has 821 ``subprocess`` marker references, 562 ``run_in_subprocess`` references, and 329 direct
        child-process calls. The first all-suite uv run also exposed a shared startup hook that broke test-owned
-       ``sitecustomize`` modules across subprocess-heavy suites.
+       ``sitecustomize`` modules across subprocess-heavy suites. Fork-per-test also exposed a helper whose parallel
+       children raced while writing one shared ``.pyc`` file.
      - Instrument startup, import, body, and cleanup time; converge on one isolation launcher without batching span
        tests into a process.
    * - 8
@@ -138,6 +139,8 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Medium
      - Generated jobs cache all of ``.cache`` under a suite key. A local gevent build restored c-ares configure state
        created with different compiler flags and failed until ``uv cache prune --ci`` removed 1.0 GiB and 37,000 files.
+       uWSGI also retains ABI-specific objects in its source tree, producing an invalid Python 3.13 executable when
+       a shared source cache supplies objects from another Python version.
      - Record cache transfer bytes and time, separate immutable consumer caches from compiler outputs, and include
        native build inputs in every reusable cache key.
    * - 10
@@ -637,11 +640,18 @@ interpreter aborted because extension registration happened after Python initial
 and terminating the complete process group fixed resource leakage but not the collection-state dependency.
 
 Commit ``1704df18cd`` put the test body in a clean subprocess, but the next focused run failed the same five jobs.
-The uWSGI child still inherited ``DD_TEST_SITE_PACKAGES``, causing the uv base's ``.pth`` hook to add the dependency
-overlay before uWSGI registered its embedded extension. The test now removes that runner-only variable from the
-uWSGI child while retaining ``PYTHONPATH`` and ``PATH`` for dependency resolution. The exact Python 3.12 environment
-passed 817 tests, skipped 22, and had three expected failures in 28.96 seconds; the uWSGI test took 3.24 seconds.
-A transient local Symbol Database 404 did not reproduce with a fresh test-agent sidecar.
+Removing the uv overlay variable from the uWSGI child also passed locally but failed on the x86 CI runner at
+``20c35cfc6f``. The executable's Python 3.13 source includes the correct pre-initialization guard, but uWSGI's build
+tree retains compiled objects and uv reuses that source tree across ABI-specific wheels. The failure therefore came
+from a stale object built for another Python version, not pytest collection or the child environment.
+
+The installer now performs the normal shared-cache install, then rebuilds only packages listed in the central
+``isolated_source_builds`` configuration with a temporary no-cache source tree. uWSGI is the first entry. This keeps
+shared downloads and wheels for every other dependency without trusting uWSGI's in-tree objects across Python ABIs.
+The isolated rebuild added 2.22 seconds in a local cold prefix. The complete Python 3.13 internal environment then
+passed 819 tests, skipped 22, and had three expected failures in 30.96 seconds; the uWSGI test took 3.27 seconds.
+The uv-runner unit tests load their source in memory to avoid a shared bytecode-write race. A transient local Symbol
+Database 404 did not reproduce with a fresh test-agent sidecar.
 
 Next sequence
 -------------

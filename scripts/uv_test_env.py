@@ -15,7 +15,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX_ROOT = ROOT / ".cache" / "uv-test-prefixes"
-INSTALLER_SCHEMA = b"uv-test-env-v1"
+INSTALLER_SCHEMA = b"uv-test-env-v2-isolated-source-builds"
 TEST_AGENT_URL_OVERRIDE = "DD_TEST_AGENT_URL_OVERRIDE"
 
 
@@ -28,12 +28,22 @@ def _site_packages(prefix: Path) -> Path:
     return Path(sysconfig.get_path("purelib", vars=paths))
 
 
-def _lock_digest(requirements: Path, uv_version: str, base_digest: str) -> str:
+def _lock_digest(requirements: Path, uv_version: str, base_digest: str, isolated_source_builds: list[str]) -> str:
     digest = hashlib.sha256(INSTALLER_SCHEMA)
     digest.update(uv_version.encode())
     digest.update(base_digest.encode())
     digest.update(requirements.read_bytes())
+    digest.update("\0".join(isolated_source_builds).encode())
     return digest.hexdigest()
+
+
+def _locked_requirement(requirements: Path, package: str) -> str | None:
+    normalized = package.lower().replace("_", "-")
+    for requirement in requirements.read_text().splitlines():
+        name = requirement.partition("==")[0].lower().replace("_", "-")
+        if name == normalized:
+            return requirement
+    return None
 
 
 def prepare_dependencies(metadata: dict[str, Any]) -> Path:
@@ -43,29 +53,42 @@ def prepare_dependencies(metadata: dict[str, Any]) -> Path:
 
     prefix = _dependency_prefix(metadata)
     marker = prefix / ".dd-uv-lock"
-    expected_digest = _lock_digest(requirements, metadata["uv_version"], metadata["base_digest"])
+    isolated_source_builds = metadata.get("isolated_source_builds", [])
+    expected_digest = _lock_digest(
+        requirements, metadata["uv_version"], metadata["base_digest"], isolated_source_builds
+    )
     if marker.is_file() and marker.read_text().strip() == expected_digest:
         return prefix
 
     if prefix.exists():
         shutil.rmtree(prefix)
     prefix.mkdir(parents=True)
+    install = [
+        metadata["uv"],
+        "pip",
+        "install",
+        "--python",
+        sys.executable,
+        "--prefix",
+        str(prefix),
+        "--no-deps",
+    ]
     subprocess.run(
-        [
-            metadata["uv"],
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "--prefix",
-            str(prefix),
-            "--no-deps",
-            "--requirement",
-            str(requirements),
-        ],
+        [*install, "--requirement", str(requirements)],
         cwd=ROOT,
         check=True,
     )
+    for package in isolated_source_builds:
+        requirement = _locked_requirement(requirements, package)
+        if requirement is None:
+            continue
+        # AIDEV-NOTE: uWSGI's in-tree objects are not safe across Python ABIs.
+        # Rebuilding only affected packages retains the shared download cache.
+        subprocess.run(
+            [*install, "--no-cache", "--reinstall", requirement],
+            cwd=ROOT,
+            check=True,
+        )
     marker.write_text(expected_digest)
     return prefix
 

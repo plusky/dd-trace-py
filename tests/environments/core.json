@@ -63,6 +63,9 @@
     "snapshot_test": "forked-process-and-test-agent-session-required",
     "span_test": "forked-process-required"
   },
+  "isolated_source_builds": [
+    "uwsgi"
+  ],
   "schema_version": 1,
   "supported_python": [
     "3",

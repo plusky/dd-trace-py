@@ -20,6 +20,10 @@ def test_isolation_policy_keeps_span_and_snapshot_tests_in_separate_processes():
     assert test_environments.default_isolation() == "forked-process"
 
 
+def test_source_build_isolation_is_centralized():
+    assert test_environments.isolated_source_builds() == ("uwsgi",)
+
+
 def test_inventory_preserves_named_selections():
     resolved = test_environments.environments(environ={})
 
