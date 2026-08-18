@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -135,6 +138,10 @@ def test_uwsgi_gevent():
     """
     pytest.importorskip("gevent")
 
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+
     # Create a temporary directory with test files
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir_path = Path(tmpdir)
@@ -160,7 +167,7 @@ def test_uwsgi_gevent():
         # Create the config
         (tmpdir_path / "config.ini").write_text(
             dedent(
-                """
+                f"""
                 [uwsgi]
                 module = app:app
                 master = true
@@ -173,7 +180,7 @@ def test_uwsgi_gevent():
                 disable-write-exception = true
                 single-interpreter = 1
                 enable-threads = 1
-                http = :8000
+                http = 127.0.0.1:{port}
                 chmod-socket = 666
                 gevent = 10
                 processes = 1
@@ -189,15 +196,19 @@ def test_uwsgi_gevent():
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            start_new_session=True,
         )
 
         try:
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
-            # If we time out, it means uwsgi started successfully and is
-            # running the app.
-            proc.terminate()
-            proc.wait()
+            pass
         else:
-            msg = "application is running successfully"
-            raise AssertionError(msg)
+            stdout, stderr = proc.communicate()
+            pytest.fail(f"uWSGI exited before serving\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}")
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
