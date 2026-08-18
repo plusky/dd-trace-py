@@ -128,7 +128,14 @@ def run_test(
     env["COVERAGE_FILE"] = str(coverage_dir / f".coverage.{index}")
     if inferred_service:
         env[INFERRED_SERVICE_ENV] = inferred_service
-    command = [executable, *pytest_args, nodeid, f"--junitxml={junit}"]
+    command = [
+        executable,
+        *pytest_args,
+        nodeid,
+        "-p",
+        "scripts.test_process_isolation",
+        f"--junitxml={junit}",
+    ]
     completed = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return TestResult(index, nodeid, completed.returncode, completed.stdout, completed.stderr, junit)
 

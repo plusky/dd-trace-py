@@ -448,6 +448,7 @@ def test_symbols_timeout_upload():
 
 
 @pytest.mark.subprocess(ddtrace_run=True, err=None)
+@pytest.mark.testagent_session
 def test_symbols_fork_uploads():
     """
     Test that we disable Symbol DB on processes that are not the main one nor

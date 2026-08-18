@@ -6,7 +6,7 @@ CI test performance and isolation
 This is the living register for test CI bottlenecks. It ranks work by correctness risk, pipeline wall time,
 and runner cost. Update the measurement log and the ranking when CI changes materially.
 
-Last updated: 2026-08-15.
+Last updated: 2026-08-17.
 
 Goals
 -----
@@ -102,8 +102,9 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Snapshot service cost is paid at suite granularity
      - High
      - 118 suite entries request the test agent. The whole job starts it even when only part of the selected test
-       command performs snapshots.
-     - Split reusable tests from agent-backed tests, then run the latter through isolated parallel lanes.
+       command performs snapshots. Extending one test-agent session across a complete internal environment increased
+       its Python 3.10 runtime from 43.79 to 78.26 seconds.
+     - Split reusable tests from agent-backed tests, then give only marked agent consumers an isolated session.
    * - 5
      - Shared build and cache setup remains on the critical path
      - High
@@ -611,10 +612,29 @@ internal suite passed 827 tests, skipped ten, and had two expected failures in 2
 seconds end to end. The difference between the two forked runs is normal suite and host variation, not evidence of a
 regression. Real focused CI is the next performance gate.
 
+2026-08-17, focused isolation CI and test-agent session scope
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Commit ``c502604dea`` ran the 41-job subprocess-heavy slice with fork-per-test isolation. All 17 AppSec FastAPI,
+two AppSec Flask test-agent, 14 CI Visibility snapshot, two Selenium, and six base and smoke groups passed. Three of
+the six internal shards failed, so 53 of 58 reported contexts succeeded. An exact local reproduction showed that a
+Python 3.14 Symbol Database fork-upload test received a test-agent 404 only after the Python 3.10 environment had
+used the same sidecar. Python 3.14 passed when run against a fresh service.
+
+Wrapping each complete environment in one test-agent session fixed the failure, but retained every span for the
+life of the environment. The Python 3.10 internal run increased to 78.26 seconds, compared with 39 to 44 seconds
+without that broad session. This approach was discarded.
+
+The narrower fix adds an explicit ``testagent_session`` marker to the fork-upload test. The isolation plugin starts
+a unique agent session before that test, forwards its token to child processes through writer headers, and clears
+the session afterward. The exact Python 3.10 then 3.14 shard passed: 829 tests passed on 3.10 in 43.79 seconds, and
+820 passed on 3.14 in 55.38 seconds. This preserves suite-level sidecar reuse without suite-level trace retention.
+The next focused CI run is the real-environment confirmation; passing locally does not close that gate.
+
 Next sequence
 -------------
 
-#. Validate fork-per-test isolation in the 41-job representative CI slice, then expand to every generated suite.
+#. Validate the narrow test-agent session in the 41-job representative CI slice, then expand to every generated suite.
 #. Add a cross-process contamination stress test and classify any collection-unsafe suite as ``fresh-process``.
 #. Replace count-based partitioning with duration-aware packing for tracer, then compare wall time and runner minutes.
 #. Split non-agent tests from snapshot jobs and replace the Python 3.9 wait environment.

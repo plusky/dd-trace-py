@@ -107,6 +107,7 @@ def test_jobspec_points_explicit_testagent_readiness_at_service(gen_gitlab_confi
     endpoint = '    - export DD_TRACE_AGENT_URL="http://testagent:9126"'
     assert endpoint in config
     assert config.index(endpoint) < config.index("    - ./scripts/run-uv-test-env wait -- testagent")
+    assert "  DD_TEST_AGENT_SESSION_ISOLATION: 1" in config
 
 
 def test_jobspec_retries_only_infrastructure_failures(gen_gitlab_config_mod):

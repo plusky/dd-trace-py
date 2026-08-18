@@ -580,6 +580,7 @@ class TestRunner:
                 testagent_url = self.get_testagent_url()
                 env["DD_TRACE_AGENT_URL"] = testagent_url
                 env["DD_TEST_AGENT_URL_OVERRIDE"] = testagent_url
+                env["DD_TEST_AGENT_SESSION_ISOLATION"] = "1"
                 print(f"🔧 Setting DD_TRACE_AGENT_URL={testagent_url} for agent-backed tests")
 
             # Execute each unique environment hash in this suite.

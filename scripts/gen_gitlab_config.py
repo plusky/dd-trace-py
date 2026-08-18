@@ -140,6 +140,8 @@ class JobSpec:
             env["SUITE_NAME"] = self.pattern or self.name
         if self.isolation:
             env["DD_TEST_ISOLATION"] = self.isolation
+        if "testagent" in wait_for:
+            env["DD_TEST_AGENT_SESSION_ISOLATION"] = "1"
 
         env["PIP_CACHE_DIR"] = "${CI_PROJECT_DIR}/.cache/pip"
         env["UV_CACHE_DIR"] = "${CI_PROJECT_DIR}/.cache/uv"

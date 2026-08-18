@@ -162,6 +162,9 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "snapshot(*args, **kwargs): mark test to run as a snapshot test which sends traces to the test agent"
     )
+    config.addinivalue_line(
+        "markers", "testagent_session: give the test and its child processes a unique test-agent session"
+    )
     # DEV: Propagate the inferred service name to xdist workers so detect_service()
     # returns the same result there as on the controller, even though workers run
     # as "python -c ..." and have sys.argv=['-c']. Workers inherit this env var at
