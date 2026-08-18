@@ -1,5 +1,7 @@
 """Enforce the one-test-per-process contract for fork-isolated pytest runs."""
 
+from __future__ import annotations
+
 import http.client
 import os
 import urllib.parse
