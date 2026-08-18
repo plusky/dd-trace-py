@@ -1,11 +1,7 @@
-import os
 from pathlib import Path
-import signal
-import socket
 import subprocess
 import sys
 import tempfile
-from textwrap import dedent
 
 import pytest
 
@@ -132,10 +128,21 @@ def test_dataclasses_not_unloaded():
     assert b
 
 
+@pytest.mark.subprocess()
 def test_uwsgi_gevent():
     """
     Test that we support uwsgi + gevent when threads are patched.
     """
+    import os
+    from pathlib import Path
+    import signal
+    import socket
+    import subprocess
+    import tempfile
+    from textwrap import dedent as local_dedent
+
+    import pytest
+
     pytest.importorskip("gevent")
 
     with socket.socket() as listener:
@@ -148,7 +155,7 @@ def test_uwsgi_gevent():
 
         # Create the main app
         (tmpdir_path / "app.py").write_text(
-            dedent(
+            local_dedent(
                 r"""
                 import gevent.monkey
 
@@ -166,7 +173,7 @@ def test_uwsgi_gevent():
 
         # Create the config
         (tmpdir_path / "config.ini").write_text(
-            dedent(
+            local_dedent(
                 f"""
                 [uwsgi]
                 module = app:app

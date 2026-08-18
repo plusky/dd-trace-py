@@ -37,4 +37,6 @@ The validator rejects missing or stale locks, profile mismatches, unsupported Py
 
 The uv launcher starts every resolved environment command in a new subprocess. It never combines commands into one Python interpreter. This preserves the isolation boundary that existed between resolved environments.
 
-That boundary is not yet one process per pytest test. Snapshot fixtures already create and clear a distinct test-agent session, but the pytest worker can still retain tracer and context state. Span-producing and snapshot tests require a clean process per test before they can be safely packed or reordered. The migration and remaining enforcement work are tracked in `docs/contributing-ci-performance.rst`.
+Pytest environments default to one forked child per test. A runtime guard fails if a test body remains in the reusable collection worker. Suites that cannot safely inherit collection-time state can select `fresh-process`, which starts one clean Python process per collected node.
+
+Snapshot fixtures continue to create and clear a distinct test-agent session. Non-snapshot tests whose child processes need agent storage use the explicit `testagent_session` marker. Process and agent isolation are separate requirements; a session token never makes Python process reuse safe. Remaining stress coverage and performance work are tracked in `docs/contributing-ci-performance.rst`.

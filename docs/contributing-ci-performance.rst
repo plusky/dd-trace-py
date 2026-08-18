@@ -80,8 +80,8 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Span and snapshot isolation coverage is incomplete
      - Critical
      - The uv runner now defaults every pytest suite to one forked child per test and fails if a test stays in the
-       reusable collection worker. The full internal suite passed under this policy; its reusable-worker control failed
-       a forked Symbol Database upload. Snapshot contamination stress coverage is still missing.
+       reusable collection worker. The full internal suite passed under this policy. A uWSGI test cannot safely inherit
+       collection state and now uses a clean subprocess. Snapshot contamination stress coverage is still missing.
      - Validate the default across real CI, add a contamination sentinel, and promote collection-unsafe suites to
        clean ``exec`` isolation.
    * - 2
@@ -95,7 +95,8 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Critical test jobs wait behind unrelated work
      - High
      - In the successful uv checkpoint, tracer jobs became eligible together but completed 7:56 to 11:22 later.
-       GitHub status does not expose runner start, so queue and execution time cannot yet be separated.
+       GitLab job data now separates queue and execution time; the recent main test child spent 12.72 aggregate
+       runner-minutes queued across 875 jobs, while execution consumed 61.56 runner-hours.
      - Measure eligibility-to-start and execution inside CI, give changed-test jobs runner priority, and suppress
        unrelated parent and generated jobs during focused iteration.
    * - 4
@@ -629,12 +630,19 @@ The narrower fix adds an explicit ``testagent_session`` marker to the fork-uploa
 a unique agent session before that test, forwards its token to child processes through writer headers, and clears
 the session afterward. The exact Python 3.10 then 3.14 shard passed: 829 tests passed on 3.10 in 43.79 seconds, and
 820 passed on 3.14 in 55.38 seconds. This preserves suite-level sidecar reuse without suite-level trace retention.
-The next focused CI run is the real-environment confirmation; passing locally does not close that gate.
+
+Commit ``94763dac2c`` confirmed the narrow agent session in real CI. Fifty of 55 focused jobs passed; the five
+failures were all the same uWSGI test on Python 3.12 through 3.14 after full pytest collection. The embedded uWSGI
+interpreter aborted because extension registration happened after Python initialization. Allocating a unique port
+and terminating the complete process group fixed resource leakage but not the collection-state dependency, so only
+this test now uses the existing clean subprocess marker. A complete local Python 3.13 internal run then passed 817
+tests, skipped 22, and had two expected failures in 26.20 seconds; the uWSGI test took 3.30 seconds. A transient local
+Symbol Database 404 did not reproduce with a fresh test-agent sidecar.
 
 Next sequence
 -------------
 
-#. Validate the narrow test-agent session in the 41-job representative CI slice, then expand to every generated suite.
+#. Validate the uWSGI clean-process boundary in the representative CI slice, then expand to every generated suite.
 #. Add a cross-process contamination stress test and classify any collection-unsafe suite as ``fresh-process``.
 #. Replace count-based partitioning with duration-aware packing for tracer, then compare wall time and runner minutes.
 #. Split non-agent tests from snapshot jobs and replace the Python 3.9 wait environment.
