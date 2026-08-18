@@ -23,12 +23,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_ROOT = ROOT / ".test-env" / "uv-bases"
-BUILD_SCHEMA = "uv-test-base-v3-dependency-overlay"
+BUILD_SCHEMA = "uv-test-base-v4-project-first-overlay"
 OVERLAY_HOOK = "dd_uv_test_overlay.pth"
+# AIDEV-NOTE: Locked dependencies must override base dependencies, but a
+# transitive ddtrace lock must never shadow the branch under test.
 OVERLAY_HOOK_CONTENT = (
-    'import os, site, sys; p = os.environ.get("DD_TEST_SITE_PACKAGES"); '
+    'import os, site, sys; p = os.environ.get("DD_TEST_SITE_PACKAGES"); r = os.environ.get("DD_TEST_PROJECT_ROOT"); '
     "site.addsitedir(p) if p else None; "
-    "sys.path.insert(0, sys.path.pop(sys.path.index(p))) if p in sys.path else None\n"
+    "sys.path.insert(0, sys.path.pop(sys.path.index(p))) if p in sys.path else None; "
+    "sys.path.insert(0, sys.path.pop(sys.path.index(r))) if r in sys.path else None\n"
 )
 BUILD_ENVIRONMENT = (
     "CARGO_PROFILE_RELEASE_CODEGEN_UNITS",

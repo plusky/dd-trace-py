@@ -1,6 +1,7 @@
 import base64
 import contextlib
 from contextlib import contextmanager
+import hashlib
 import http.client as httplib
 from http.client import RemoteDisconnected
 import importlib.metadata as importlib_metadata
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 from typing import Optional
@@ -1227,6 +1229,35 @@ class SnapshotTest:
 
 
 @contextmanager
+def _snapshot_session_lock(token):
+    # AIDEV-NOTE: Identical snapshot tokens address one test-agent session.
+    # Serialize only those tokens so parallel jobs cannot mix their traces.
+    lock_root = Path(tempfile.gettempdir()) / "ddtrace-snapshot-session-locks"
+    lock_root.mkdir(exist_ok=True)
+    lock_path = lock_root / hashlib.sha256(token.encode()).hexdigest()
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.write(b"\0")
+            lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+@contextmanager
 def snapshot_context(
     token,
     agent_sample_rate_by_service=None,
@@ -1243,6 +1274,25 @@ def snapshot_context(
         variant_id = applicable_variant_ids[0]
         token = "{}_{}".format(token, variant_id) if variant_id else token
 
+    with _snapshot_session_lock(token):
+        with _snapshot_context_unlocked(
+            token,
+            agent_sample_rate_by_service=agent_sample_rate_by_service,
+            ignores=ignores,
+            async_mode=async_mode,
+            wait_for_num_traces=wait_for_num_traces,
+        ) as snapshot:
+            yield snapshot
+
+
+@contextmanager
+def _snapshot_context_unlocked(
+    token,
+    agent_sample_rate_by_service=None,
+    ignores=None,
+    async_mode=True,
+    wait_for_num_traces=None,
+):
     ignores = list(ignores or [])
     if not token.startswith("tests.internal.test_process_tags."):
         ignores.append("meta._dd.tags.process")

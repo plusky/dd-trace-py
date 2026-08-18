@@ -17,11 +17,19 @@ def test_isolation_policy_keeps_span_and_snapshot_tests_in_separate_processes():
     core, _ = test_environments._load_data()
 
     assert core["isolation_policy"] == test_environments.ISOLATION_POLICY
-    assert test_environments.default_isolation() == "forked-process"
+    assert test_environments.default_isolation() == "hybrid-process"
 
 
 def test_source_build_isolation_is_centralized():
     assert test_environments.isolated_source_builds() == ("uwsgi",)
+
+
+def test_platform_dependency_resolution_is_centralized():
+    assert test_environments.dependency_resolution_packages() == ("torch",)
+
+
+def test_fresh_process_exceptions_are_centralized():
+    assert "tests/contrib/pytest/test_pytest_xdist_itr.py" in test_environments.fresh_process_tests()
 
 
 def test_inventory_preserves_named_selections():

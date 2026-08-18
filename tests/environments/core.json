@@ -43,6 +43,9 @@
       "requirement": "hypothesis<6.45.1"
     }
   ],
+  "dependency_resolution_packages": [
+    "torch"
+  ],
   "environment": {
     "CARGO_BUILD_JOBS": "12",
     "CMAKE_BUILD_PARALLEL_LEVEL": "12",
@@ -57,11 +60,37 @@
     "_DD_CIVISIBILITY_OUT_OF_SESSION_RETRIES_ENABLED": "1",
     "_DD_CIVISIBILITY_USE_CI_CONTEXT_PROVIDER": "1"
   },
+  "fresh_process_tests": [
+    "tests/contrib/django/test_django.py::test_inferred_spans_api_gateway_distributed_tracing",
+    "tests/contrib/flask/test_request.py::FlaskRequestTestCase::test_inferred_spans_api_gateway_distributed_tracing",
+    "tests/contrib/kafka/test_kafka.py::test_service_override_config",
+    "tests/contrib/kafka/test_kafka.py::test_service_override_env_var",
+    "tests/contrib/mlflow/test_mlflow_thread.py::test_mlflow_multithreaded_steps_specifying_new_run",
+    "tests/contrib/pymongo/test.py::TestPymongoPatchConfigured::test_patch_unpatch",
+    "tests/contrib/pytest/test_pytest_xdist_atr.py",
+    "tests/contrib/pytest/test_pytest_xdist_itr.py",
+    "tests/contrib/ray/test_ray.py::TestRayIntegration",
+    "tests/contrib/ray/test_ray.py::TestRayWithoutInit",
+    "tests/debugging/probe/test_registry.py::test_registry_location_error",
+    "tests/llmobs/test_llmobs_evaluator_runner.py::test_evaluator_runner_periodic_enqueues_eval_metric",
+    "tests/openfeature/test_agentless_provider_e2e.py::test_provider_lifecycle_starts_and_stops_source",
+    "tests/profiling/test_uwsgi.py",
+    "tests/telemetry/test_writer.py::test_app_closing_event",
+    "tests/telemetry/test_writer.py::test_app_product_change_event",
+    "tests/telemetry/test_writer.py::test_app_started_event",
+    "tests/telemetry/test_writer.py::test_app_started_forwards_process_tags",
+    "tests/testing/internal/pytest/test_pytest_atr.py",
+    "tests/testing/internal/pytest/test_pytest_efd.py",
+    "tests/testing/internal/pytest/test_pytest_osr.py",
+    "tests/testing/internal/pytest/test_pytest_timeout_compat.py",
+    "tests/testing/internal/pytest/test_quarantine_atr.py",
+    "tests/testing/internal/test_payload_files.py::TestPayloadFileTelemetryAPI::test_app_started_and_closing_present"
+  ],
   "isolation_policy": {
-    "default": "forked-process",
+    "default": "hybrid-process",
     "fresh_process": "one-test-per-exec-created-process",
-    "snapshot_test": "forked-process-and-test-agent-session-required",
-    "span_test": "forked-process-required"
+    "snapshot_test": "one-test-per-process-and-test-agent-session-required",
+    "span_test": "one-test-per-process-required"
   },
   "isolated_source_builds": [
     "uwsgi"

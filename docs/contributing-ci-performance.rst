@@ -45,7 +45,7 @@ The target runner should make the isolation class explicit:
      - Pure tests or tests with a proven reset contract. These can use normal pytest workers and work stealing.
    * - Forked process
      - One test per forked child process, enforced by a runtime PID guard.
-     - The default for pytest. It prevents two test cases from sharing a process while retaining parallel collection.
+     - The fast path for pytest. It prevents two test cases from sharing a process while retaining parallel collection.
    * - Fresh process
      - One test per clean, exec-created Python process.
      - Tests whose correctness depends on collection-time imports, environment, or state that cannot safely be inherited.
@@ -79,12 +79,11 @@ rank does not imply that an optimization may relax the isolation rules above.
    * - 1
      - Span and snapshot isolation coverage is incomplete
      - Critical
-     - The uv runner now defaults every pytest suite to one forked child per test and fails if a test stays in the
-       reusable collection worker. All six internal shards passed on x86 CI under this policy. A uWSGI test cannot
-       safely inherit collection state and now uses a clean subprocess. Snapshot contamination stress coverage is
-       still missing.
-     - Validate the default across every generated suite, add a contamination sentinel, and promote collection-unsafe
-       suites to clean ``exec`` isolation.
+     - The uv runner now uses a hybrid policy: every test gets its own process, while a central list promotes tests
+       that cannot inherit collection state to a clean interpreter. A broad 875-job run exposed the first exception
+       set. Identical snapshot tokens are now serialized around the complete test-agent handshake.
+     - Validate the exception set in focused CI, add a contamination sentinel, and reject any suite that bypasses
+       the one-test-per-process launcher.
    * - 2
      - Duration-blind partitioning and ordering
      - High
@@ -110,8 +109,9 @@ rank does not imply that an optimization may relax the isolation rules above.
    * - 5
      - Shared build and cache setup remains on the critical path
      - High
-     - Reusing one ddtrace base per Python version works. The validated uv checkpoint took 192 to 281 seconds per
-       base. Removing the nested extension-cache setup changed all six producers from failure to success.
+     - Reusing one ddtrace base per Python version works. In the 875-job checkpoint, all six bases passed in 194 to
+       273 seconds; recent main bases took 243 to 340 seconds. Removing nested extension-cache setup changed all six
+       producers from failure to success.
      - Time artifact transfer and uv materialization separately, then make each immutable Python artifact available
        to its consumers without waiting for unrelated versions.
    * - 6
@@ -136,9 +136,10 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Generated jobs cache all of ``.cache`` under a suite key. A local gevent build restored c-ares configure state
        created with different compiler flags and failed until ``uv cache prune --ci`` removed 1.0 GiB and 37,000 files.
        uWSGI also retains ABI-specific objects in its source tree, producing an invalid Python 3.13 executable when
-       a shared source cache supplies objects from another Python version.
-     - Record cache transfer bytes and time, separate immutable consumer caches from compiler outputs, and include
-       native build inputs in every reusable cache key.
+       a shared source cache supplies objects from another Python version. Linux ``torch`` wheels also require large
+       platform-selected dependencies that are absent from a lock generated on another architecture.
+     - Record cache transfer bytes and time, separate immutable consumer caches from compiler outputs, include native
+       build inputs in cache keys, and measure the targeted ``torch`` dependency-resolution pass.
    * - 9
      - Whole-shard retries amplify deterministic failures
      - Medium
@@ -169,10 +170,10 @@ reason to combine tests.
 
 Implemented canary and remaining experiment:
 
-#. The core environment model now declares ``forked-process`` as the default. Local and generated CI commands export
-   that policy, add ``--forked``, and load a PID guard that fails if the test body remains in an xdist worker.
-#. Keep ``fresh-process`` as an explicit suite override. Its controller collects once and starts each node with a clean
-   pytest ``exec`` while reusing only the container, resolved dependencies, and test-agent service.
+#. The core environment model now declares ``hybrid-process`` as the default. Local and generated CI commands run
+   ordinary tests with ``--forked`` and a PID guard, then use clean ``exec`` processes for centrally listed node IDs.
+#. Keep the clean-process exception list in ``tests/environments/core.json``. Its controller collects once and starts
+   each selected node with a clean pytest interpreter while reusing only dependencies and external services.
 #. Add a contamination sentinel: run two known span tests concurrently and fail if either process observes the
    other's trace or active context.
 #. Give every parallel agent lane an independent session namespace. If the test agent cannot guarantee this, use one
@@ -658,11 +659,41 @@ Commit ``3fb1a8cafd`` validated both fixes on x86 CI. All six internal shards pa
 This includes the Python 3.12 through 3.14 uWSGI environments that failed every earlier checkpoint. The only failed
 job was documentation spelling for the newly documented term ``ABI``; it did not exercise the test runtime.
 
+2026-08-17, broad-suite classification and hybrid isolation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Commit ``4c513a83a4`` generated the same 875 child jobs as the measured main pipeline. All six uv base producers
+passed in 194.15 to 272.92 seconds, compared with 243 to 340 seconds in recent main runs. The broad run exposed five
+independent migration defects rather than one common failure:
+
+* Ten integration locks could install a released ``ddtrace`` transitively and shadow the branch under test.
+* ``torch`` locks generated on another architecture omitted Linux-only dependencies because the prefix install used
+  ``--no-deps``.
+* Embedded uWSGI interpreters saw the dependency prefix but not packages from the shared ddtrace base.
+* A small set of nested-pytest, background-thread, and native-runtime tests could not inherit collection state.
+* Snapshot tests could overlap a stable test-agent token, and existing session mixing hid stale expectations as
+  accepted ``received unmatched traces`` failures.
+
+The installer now removes only a transitive ``ddtrace`` line, keeps the project root first, exposes both prefix and
+base packages to embedded interpreters, and performs dependency resolution only for packages named in the central
+``dependency_resolution_packages`` list. A local Python 3.12 ``torch`` environment imported successfully and ran its
+selected test. Eleven uWSGI-focused profiling tests passed, with four expected skips.
+
+The hybrid launcher keeps fork-per-test as the fast path and sends only the central ``fresh_process_tests`` prefixes
+through clean interpreters. A complete Python 3.12 CI Visibility testing environment ran 23 clean-interpreter tests,
+then passed 1,213 fork-isolated tests with eight skips and one existing unexpected pass. This avoids the approximately
+23-fold cost of applying clean ``exec`` isolation to every test.
+
+The successful main Kafka job showed both service-override snapshots as xfails after retries, even though the job was
+green. Strict local sessions revealed that their ``_dd.svc_src`` expectations predated the service-source behavior
+change. Removing those stale fields made both snapshots pass in clean interpreters. This is a correctness gain from
+isolation: the tests now compare their snapshots instead of relying on an unrelated mixed-session xfail.
+
 Next sequence
 -------------
 
-#. Expand the validated internal checkpoint to every generated suite and classify any new isolation failures.
-#. Add a cross-process contamination stress test and classify any collection-unsafe suite as ``fresh-process``.
+#. Run the focused failure-class checkpoint on x86 CI and extend the clean-process prefix list only from evidence.
+#. Finish the 875-job checkpoint, then add a cross-process and snapshot-token contamination stress test.
 #. Replace count-based partitioning with duration-aware packing for tracer, then compare wall time and runner minutes.
 #. Split non-agent tests from snapshot jobs and replace the Python 3.9 wait environment.
 #. Add phase timing, split cache ownership, and consolidate subprocess launchers.

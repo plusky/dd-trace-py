@@ -41,6 +41,7 @@ def write_metadata(identifier: str, instances, base: Path) -> Path:
         raise RuntimeError(f"Pinned uv executable was not installed at {uv}")
     metadata = {
         "base_digest": (base / ".dd-uv-base").read_text().strip(),
+        "dependency_resolution_packages": list(test_environments.dependency_resolution_packages()),
         "hash": first.id,
         "isolated_source_builds": list(test_environments.isolated_source_builds()),
         "python": first.python,

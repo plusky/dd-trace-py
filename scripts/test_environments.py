@@ -21,10 +21,10 @@ LOCK_ROOT = ROOT / "tests" / "environments" / "locks"
 CORE_SCHEMA_VERSION = 1
 INVENTORY_SCHEMA_VERSION = 2
 ISOLATION_POLICY = {
-    "default": "forked-process",
+    "default": "hybrid-process",
     "fresh_process": "one-test-per-exec-created-process",
-    "snapshot_test": "forked-process-and-test-agent-session-required",
-    "span_test": "forked-process-required",
+    "snapshot_test": "one-test-per-process-and-test-agent-session-required",
+    "span_test": "one-test-per-process-required",
 }
 
 
@@ -143,6 +143,18 @@ def isolated_source_builds() -> tuple[str, ...]:
     return tuple(core["isolated_source_builds"])
 
 
+def dependency_resolution_packages() -> tuple[str, ...]:
+    """Return locked packages whose platform dependencies uv must resolve."""
+    core, _ = _load_data()
+    return tuple(core["dependency_resolution_packages"])
+
+
+def fresh_process_tests() -> tuple[str, ...]:
+    """Return node ID prefixes that require a clean interpreter."""
+    core, _ = _load_data()
+    return tuple(core["fresh_process_tests"])
+
+
 def _normalized_package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -211,13 +223,20 @@ def validate() -> dict[str, int]:
     if incomplete_locks:
         environment_id, missing = next(iter(sorted(incomplete_locks.items())))
         raise ValueError(f"Environment lock {environment_id} is missing core dependencies: {', '.join(missing)}")
-    isolated_builds = tuple(core["isolated_source_builds"])
-    normalized_isolated_builds = tuple(_normalized_package_name(package) for package in isolated_builds)
-    if isolated_builds != normalized_isolated_builds or len(isolated_builds) != len(set(isolated_builds)):
-        raise ValueError("Isolated source builds must be unique, normalized package names")
     locked_packages = set().union(*(_locked_package_names(path) for path in LOCK_ROOT.glob("*.txt")))
-    if unknown_isolated_builds := sorted(set(isolated_builds) - locked_packages):
-        raise ValueError(f"Isolated source builds are not present in any lock: {', '.join(unknown_isolated_builds)}")
+    package_lists = {
+        "Isolated source builds": tuple(core["isolated_source_builds"]),
+        "Dependency resolution packages": tuple(core["dependency_resolution_packages"]),
+    }
+    for label, packages in package_lists.items():
+        normalized = tuple(_normalized_package_name(package) for package in packages)
+        if packages != normalized or len(packages) != len(set(packages)):
+            raise ValueError(f"{label} must be unique, normalized package names")
+        if unknown := sorted(set(packages) - locked_packages):
+            raise ValueError(f"{label} are not present in any lock: {', '.join(unknown)}")
+    fresh_tests = tuple(core["fresh_process_tests"])
+    if len(fresh_tests) != len(set(fresh_tests)) or any(not test.startswith("tests/") for test in fresh_tests):
+        raise ValueError("Fresh-process tests must be unique test node ID prefixes")
     for environment_id, variants in by_id.items():
         if len({(variant.name, variant.python, variant.requirements) for variant in variants}) != 1:
             raise ValueError(f"Environment variants for {environment_id} disagree on name, Python, or dependencies")

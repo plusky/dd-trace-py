@@ -29,6 +29,10 @@ Run `scripts/compile-test-environment-locks` without a selector to create missin
 
 Add a package to `isolated_source_builds` only when its build backend leaves ABI-specific files in the source tree. uv will keep the normal shared install, then rebuild just that package from a temporary clean source tree.
 
+Add a package to `dependency_resolution_packages` only when the checked-in cross-platform lock cannot list dependencies selected by the target platform. uv installs the exact lock first, then resolves that package's dependencies under the lock's constraints.
+
+Add a test node ID prefix to `fresh_process_tests` when it cannot inherit pytest collection state, such as tests that start background threads or invoke pytest themselves. All other tests still run one per forked process; the listed tests run one per clean interpreter.
+
 ## Adding an environment
 
 Add instances under a named node, even if the name is used only for local selection. Keep CI-facing names unchanged. A new instance needs a command profile, dependency profile, environment profile, Python request, stable ID, long ID, readable identity, and its next contiguous global position. Prefer extending an existing node over introducing another layer of grouping.

@@ -21,15 +21,53 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_ROOT = Path(__file__).resolve().parent
+if sys.path and Path(sys.path[0]).resolve() == SCRIPT_ROOT:
+    sys.path[0] = str(ROOT)
 PYTHON_TAG_SUFFIX = f"[py{sys.version_info.major}.{sys.version_info.minor}]"
 XDIST_VALUE_OPTIONS = {"-n", "--numprocesses", "--dist", "--maxschedchunk", "--max-worker-restart"}
 INFERRED_SERVICE_ENV = "_DD_PYTEST_XDIST_INFERRED_SERVICE"
+ISOLATION_SELECTION_OPTION = "--dd-isolation-selection"
+
+
+def _fresh_process_tests() -> tuple[str, ...]:
+    from scripts import test_environments
+
+    return test_environments.fresh_process_tests()
+
+
+def matches_isolation_selection(nodeid: str, selection: str) -> bool:
+    fresh = any(remove_python_tag(nodeid).startswith(prefix) for prefix in _fresh_process_tests())
+    return fresh if selection == "fresh" else not fresh
+
+
+def select_items(config: pytest.Config, items: list[pytest.Item], selection: str) -> None:
+    selected = [item for item in items if matches_isolation_selection(item.nodeid, selection)]
+    deselected = [item for item in items if item not in selected]
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+    items[:] = selected
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(ISOLATION_SELECTION_OPTION, choices=("fresh", "not-fresh"), help="Select test isolation mode")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if selection := config.getoption(ISOLATION_SELECTION_OPTION):
+        select_items(config, items, selection)
 
 
 class CollectionPlugin:
-    def __init__(self) -> None:
+    def __init__(self, selection: str = "all") -> None:
         self.nodeids: list[str] = []
         self.targets: list[str] = []
+        self.selection = selection
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config: pytest.Config, items: list[pytest.Item]) -> None:
+        if self.selection != "all":
+            select_items(config, items, self.selection)
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_finish(self, session: pytest.Session) -> None:
@@ -99,14 +137,14 @@ def remove_collection_targets(args: list[str], targets: list[str]) -> list[str]:
     return cleaned
 
 
-def collect_tests(args: list[str]) -> tuple[list[str], list[str], int]:
+def collect_tests(args: list[str], selection: str = "all") -> tuple[list[str], list[str], int]:
     pytest_args, _ = strip_xdist_options(args)
-    plugin = CollectionPlugin()
+    plugin = CollectionPlugin(selection)
     stdout = io.StringIO()
     stderr = io.StringIO()
     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
         returncode = pytest.main([*pytest_args, "--collect-only", "-qq", "-o", "addopts="], plugins=[plugin])
-    if returncode != pytest.ExitCode.OK:
+    if returncode not in {pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED}:
         print(stdout.getvalue(), end="")
         print(stderr.getvalue(), end="", file=sys.stderr)
         return [], [], int(returncode)
@@ -175,12 +213,12 @@ def combine_coverage(coverage_dir: Path) -> None:
     subprocess.run([sys.executable, "-m", "coverage", "combine", "--append", str(coverage_dir)], cwd=ROOT, check=False)
 
 
-def run_isolated(pytest_args: list[str]) -> int:
-    nodeids, child_args, collection_status = collect_tests(pytest_args)
+def run_isolated(pytest_args: list[str], selection: str = "all", allow_empty: bool = False) -> int:
+    nodeids, child_args, collection_status = collect_tests(pytest_args, selection)
     if collection_status:
         return collection_status
     if not nodeids:
-        return int(pytest.ExitCode.NO_TESTS_COLLECTED)
+        return 0 if allow_empty else int(pytest.ExitCode.NO_TESTS_COLLECTED)
 
     executable = shutil.which("pytest")
     if executable is None:
@@ -243,13 +281,38 @@ def run_isolated(pytest_args: list[str]) -> int:
     return 1 if failed else 0
 
 
+def run_hybrid(pytest_args: list[str]) -> int:
+    # AIDEV-NOTE: Every test gets its own process. Only tests that cannot safely
+    # inherit collected state pay for a clean pytest interpreter.
+    fresh_status = run_isolated(pytest_args, selection="fresh", allow_empty=True)
+    executable = shutil.which("pytest")
+    if executable is None:
+        raise RuntimeError("pytest is not available in the active test environment")
+    command = [
+        executable,
+        *pytest_args,
+        "-p",
+        "scripts.run_isolated_tests",
+        f"{ISOLATION_SELECTION_OPTION}=not-fresh",
+        "-p",
+        "scripts.test_process_isolation",
+        "--forked",
+    ]
+    remaining = subprocess.run(command, cwd=ROOT)
+    remaining_status = 0 if remaining.returncode == pytest.ExitCode.NO_TESTS_COLLECTED else remaining.returncode
+    return 1 if fresh_status or remaining_status else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--hybrid", action="store_true")
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     pytest_args = args.pytest_args
     if pytest_args and pytest_args[0] == "--":
         pytest_args = pytest_args[1:]
+    if args.hybrid:
+        return run_hybrid(pytest_args)
     return run_isolated(pytest_args)
 
 
