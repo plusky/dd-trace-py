@@ -80,10 +80,11 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Span and snapshot isolation coverage is incomplete
      - Critical
      - The uv runner now defaults every pytest suite to one forked child per test and fails if a test stays in the
-       reusable collection worker. The full internal suite passed under this policy. A uWSGI test cannot safely inherit
-       collection state and now uses a clean subprocess. Snapshot contamination stress coverage is still missing.
-     - Validate the default across real CI, add a contamination sentinel, and promote collection-unsafe suites to
-       clean ``exec`` isolation.
+       reusable collection worker. All six internal shards passed on x86 CI under this policy. A uWSGI test cannot
+       safely inherit collection state and now uses a clean subprocess. Snapshot contamination stress coverage is
+       still missing.
+     - Validate the default across every generated suite, add a contamination sentinel, and promote collection-unsafe
+       suites to clean ``exec`` isolation.
    * - 2
      - Duration-blind partitioning and ordering
      - High
@@ -130,19 +131,19 @@ rank does not imply that an optimization may relax the isolation rules above.
      - Instrument startup, import, body, and cleanup time; converge on one isolation launcher without batching span
        tests into a process.
    * - 8
-     - Whole-shard retries amplify deterministic failures
-     - Medium
-     - 44 suite entries allow two retries. A deterministic failure can therefore consume three full shard runs.
-     - Restrict CI retries to runner and service failures; retry an isolated test only when its failure class permits.
-   * - 9
      - Broad, concurrently written caches
-     - Medium
+     - High
      - Generated jobs cache all of ``.cache`` under a suite key. A local gevent build restored c-ares configure state
        created with different compiler flags and failed until ``uv cache prune --ci`` removed 1.0 GiB and 37,000 files.
        uWSGI also retains ABI-specific objects in its source tree, producing an invalid Python 3.13 executable when
        a shared source cache supplies objects from another Python version.
      - Record cache transfer bytes and time, separate immutable consumer caches from compiler outputs, and include
        native build inputs in every reusable cache key.
+   * - 9
+     - Whole-shard retries amplify deterministic failures
+     - Medium
+     - 44 suite entries allow two retries. A deterministic failure can therefore consume three full shard runs.
+     - Restrict CI retries to runner and service failures; retry an isolated test only when its failure class permits.
    * - 10
      - Test configuration has multiple sources and slow generated copies
      - Medium
@@ -653,10 +654,14 @@ passed 819 tests, skipped 22, and had three expected failures in 30.96 seconds; 
 The uv-runner unit tests load their source in memory to avoid a shared bytecode-write race. A transient local Symbol
 Database 404 did not reproduce with a fresh test-agent sidecar.
 
+Commit ``3fb1a8cafd`` validated both fixes on x86 CI. All six internal shards passed in 241.23 to 293.75 seconds.
+This includes the Python 3.12 through 3.14 uWSGI environments that failed every earlier checkpoint. The only failed
+job was documentation spelling for the newly documented term ``ABI``; it did not exercise the test runtime.
+
 Next sequence
 -------------
 
-#. Validate the uWSGI clean-process boundary in the representative CI slice, then expand to every generated suite.
+#. Expand the validated internal checkpoint to every generated suite and classify any new isolation failures.
 #. Add a cross-process contamination stress test and classify any collection-unsafe suite as ``fresh-process``.
 #. Replace count-based partitioning with duration-aware packing for tracer, then compare wall time and runner minutes.
 #. Split non-agent tests from snapshot jobs and replace the Python 3.9 wait environment.
