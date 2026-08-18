@@ -634,10 +634,14 @@ the session afterward. The exact Python 3.10 then 3.14 shard passed: 829 tests p
 Commit ``94763dac2c`` confirmed the narrow agent session in real CI. Fifty of 55 focused jobs passed; the five
 failures were all the same uWSGI test on Python 3.12 through 3.14 after full pytest collection. The embedded uWSGI
 interpreter aborted because extension registration happened after Python initialization. Allocating a unique port
-and terminating the complete process group fixed resource leakage but not the collection-state dependency, so only
-this test now uses the existing clean subprocess marker. A complete local Python 3.13 internal run then passed 817
-tests, skipped 22, and had two expected failures in 26.20 seconds; the uWSGI test took 3.30 seconds. A transient local
-Symbol Database 404 did not reproduce with a fresh test-agent sidecar.
+and terminating the complete process group fixed resource leakage but not the collection-state dependency.
+
+Commit ``1704df18cd`` put the test body in a clean subprocess, but the next focused run failed the same five jobs.
+The uWSGI child still inherited ``DD_TEST_SITE_PACKAGES``, causing the uv base's ``.pth`` hook to add the dependency
+overlay before uWSGI registered its embedded extension. The test now removes that runner-only variable from the
+uWSGI child while retaining ``PYTHONPATH`` and ``PATH`` for dependency resolution. The exact Python 3.12 environment
+passed 817 tests, skipped 22, and had three expected failures in 28.96 seconds; the uWSGI test took 3.24 seconds.
+A transient local Symbol Database 404 did not reproduce with a fresh test-agent sidecar.
 
 Next sequence
 -------------

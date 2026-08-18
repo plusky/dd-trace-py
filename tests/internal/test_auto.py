@@ -197,9 +197,14 @@ def test_uwsgi_gevent():
             )
         )
 
+        uwsgi_env = os.environ.copy()
+        # AIDEV-NOTE: The uv overlay hook imports native modules before uWSGI
+        # registers its embedded extension. PYTHONPATH still exposes dependencies.
+        uwsgi_env.pop("DD_TEST_SITE_PACKAGES", None)
         proc = subprocess.Popen(
             ["uwsgi", "--ini", "config.ini"],
             cwd=tmpdir,
+            env=uwsgi_env,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
